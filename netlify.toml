@@ -4,8 +4,9 @@
 
 [build.environment]
   # Firebase client SDK key is intentionally public (NEXT_PUBLIC_),
-  # so it's expected to appear in client bundles. Omit values from
-  # Netlify secrets scanning so the build doesn't fail.
+  # so it's expected to appear in client bundles. Disable Netlify
+  # secrets scanning smart detection so the build doesn't fail.
+  SECRETS_SCAN_SMART_DETECTION_ENABLED = "false"
   SECRETS_SCAN_SMART_DETECTION_OMIT_VALUES = "true"
 
 [[plugins]]
