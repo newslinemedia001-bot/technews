@@ -79,34 +79,30 @@ export default function ArticleContent({ initialArticle, slug }) {
             const fetchRelated = async () => {
                 try {
                     const { getArticlesByCategory } = await import('@/lib/articles');
-                    let related = [];
 
-                    // Try to get articles from same category
-                    if (article.category) {
-                        const categoryResult = await getArticlesByCategory(article.category, 6);
-                        related = categoryResult.articles.filter(a => a.id !== article.id);
-                    }
+                    // Fetch category and latest articles at the same time (2 queries instead of 3 in sequence)
+                    const [categoryResult, latestResult] = await Promise.all([
+                        article.category ? getArticlesByCategory(article.category, 6) : Promise.resolve({ articles: [] }),
+                        getLatestArticles(12)
+                    ]);
+
+                    const latest = (latestResult.articles || []).filter(a => a.id !== article.id);
+                    let related = (categoryResult.articles || []).filter(a => a.id !== article.id);
 
                     // If not enough, add latest articles
                     if (related.length < 4) {
-                        const latestResult = await getLatestArticles(6);
-                        const latest = latestResult.articles.filter(a =>
-                            a.id !== article.id && !related.find(r => r.id === a.id)
-                        );
-                        related = [...related, ...latest];
+                        related = [...related, ...latest.filter(a => !related.find(r => r.id === a.id))];
                     }
 
                     setRelatedArticles(related.slice(0, 4));
 
-                    // Fetch "Read Also" articles (6 total: 3 inline + 3 bottom)
-                    const readAlsoResult = await getLatestArticles(12); // Increased to get enough for latest news too
-                    const readAlso = readAlsoResult.articles.filter(a => a.id !== article.id).slice(0, 6);
+                    // "Read Also" articles (6 total: 3 inline + 3 bottom)
+                    const readAlso = latest.slice(0, 6);
                     setReadAlsoArticles(readAlso);
 
-                    // Set Latest News (distinct from related, usually the most recent global)
-                    // We can take from the same result or fetch new if we want specific ordering
-                    const latestForBottom = readAlsoResult.articles
-                        .filter(a => a.id !== article.id && !related.find(r => r.id === a.id) && !readAlso.find(r => r.id === a.id))
+                    // Latest News (distinct from related and read also)
+                    const latestForBottom = latest
+                        .filter(a => !related.slice(0, 4).find(r => r.id === a.id) && !readAlso.find(r => r.id === a.id))
                         .slice(0, 4);
                     setLatestNews(latestForBottom);
                 } catch (err) {

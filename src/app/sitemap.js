@@ -1,6 +1,9 @@
 import { getAllArticles } from '@/lib/articles';
 import { categories } from '@/lib/categories';
 
+// Regenerate the sitemap at most once per hour instead of on every request
+export const revalidate = 3600;
+
 export default async function sitemap() {
   const baseUrl = 'https://technews.co.ke';
 

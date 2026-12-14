@@ -7,8 +7,9 @@ import WeatherWidget from '@/components/WeatherWidget';
 import NewsletterWidget from '@/components/NewsletterWidget/NewsletterWidget';
 import styles from './page.module.css';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0; // Ensure fresh data on every request
+// Cache the home page and refresh it every 60 seconds.
+// This avoids running 8 Firestore queries on every visitor request.
+export const revalidate = 60;
 
 export const metadata = {
   title: 'TechNews Kenya - Latest Technology, Business & Innovation News',
@@ -56,13 +57,13 @@ export default async function HomePage() {
     videoArticles
   ] = await Promise.all([
     getFeaturedArticles(1),
-    getLatestArticles(30), // Fetch more to ensure enough with images
-    getTrendingArticles(15), // Fetch more to ensure enough with images
-    getArticlesByCategory('technology', 25), // Fetch more to ensure enough with images
-    getArticlesByCategory('business', 50), // Fetch more to ensure enough with images
-    getArticlesByCategory('lifestyle', 20), // Fetch more to ensure enough with images
-    getArticlesByCategory('reviews', 10), // Increased from 4
-    getArticlesByCategory('videos', 10) // Increased from 4
+    getLatestArticles(4), // Only 4 are shown
+    getTrendingArticles(15),
+    getArticlesByCategory('technology', 13), // 4 hero + 4 section + 5 sidebar
+    getArticlesByCategory('business', 7), // 3 hero + 4 section
+    getArticlesByCategory('lifestyle', 4), // 1 featured + 3 side
+    getArticlesByCategory('reviews', 4),
+    getArticlesByCategory('videos', 4)
   ]);
 
   const serializedFeatured = filterArticlesWithValidImages(prepareArticles(featuredArticles));

@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { importFromAllFeeds } from '@/lib/rss';
 import { generateFromAllSources } from '@/lib/ai-content';
 
@@ -34,14 +34,16 @@ export async function POST(request) {
       const { importFromCategoryFeeds } = await import('@/lib/rss');
       const result = await importFromCategoryFeeds(requestedCategory);
 
-      // Also Trigger AI for manual runs (lightweight: 1 article per source)
-      let aiResult = { totalGenerated: 0 };
-      try {
-        console.log('Triggering AI generation after manual import...');
-        aiResult = await generateFromAllSources(1);
-      } catch (e) {
-        console.error('Manual AI generation failed:', e);
-      }
+      // Run AI generation after the response, so the admin page does not wait for it.
+      after(async () => {
+        try {
+          console.log('Triggering AI generation after manual import...');
+          const aiResult = await generateFromAllSources(1);
+          console.log('Manual AI generation completed:', aiResult.totalGenerated || 0);
+        } catch (e) {
+          console.error('Manual AI generation failed:', e);
+        }
+      });
 
       const summary = {
         mode: 'manual',
@@ -50,7 +52,7 @@ export async function POST(request) {
         successfulFeeds: result.results.filter(r => r.success).length,
         totalImported: result.results.reduce((sum, r) => sum + (r.imported || 0), 0),
         totalDuplicates: result.results.reduce((sum, r) => sum + (r.duplicates || 0), 0),
-        aiGenerated: aiResult.totalGenerated || 0,
+        aiStarted: true,
         details: result.results
       };
 
@@ -67,16 +69,16 @@ export async function POST(request) {
 
       const result = await importFromAllFeeds();
 
-      // Trigger AI Content Generation as well (1 article per source to be safe)
-      console.log('Starting automatic AI content generation...');
-      let aiResult;
-      try {
-        aiResult = await generateFromAllSources(1);
-        console.log('Automatic AI content generation completed:', aiResult);
-      } catch (aiError) {
-        console.error('AI Generation failed during RSS cron:', aiError);
-        aiResult = { error: aiError.message, totalGenerated: 0 };
-      }
+      // Run AI content generation after the response, so the caller does not wait for it.
+      after(async () => {
+        try {
+          console.log('Starting automatic AI content generation...');
+          const aiResult = await generateFromAllSources(1);
+          console.log('Automatic AI content generation completed:', aiResult.totalGenerated || 0);
+        } catch (aiError) {
+          console.error('AI Generation failed during RSS cron:', aiError);
+        }
+      });
 
       const summary = {
         mode: 'automatic',
@@ -86,7 +88,7 @@ export async function POST(request) {
         successfulFeeds: result.results.filter(r => r.success).length,
         totalImported: result.results.reduce((sum, r) => sum + (r.imported || 0), 0),
         totalDuplicates: result.results.reduce((sum, r) => sum + (r.duplicates || 0), 0),
-        aiGenerated: aiResult.totalGenerated || 0,
+        aiStarted: true,
         details: result.results
       };
 
@@ -94,7 +96,7 @@ export async function POST(request) {
 
       return NextResponse.json({
         success: true,
-        message: `Imported from ${result.category} category. Next: ${result.nextCategory}. AI Generated: ${aiResult.totalGenerated || 0}`,
+        message: `Imported from ${result.category} category. Next: ${result.nextCategory}. AI generation started in background.`,
         ...summary
       });
     }

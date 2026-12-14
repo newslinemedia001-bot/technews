@@ -236,7 +236,6 @@ export async function generateFromSource(source, limit = 2) {
 
       if (result.success) {
         generated++;
-        await new Promise(resolve => setTimeout(resolve, 3000));
       }
     }
 
@@ -280,12 +279,17 @@ export async function getEnabledAISources() {
 
 export async function generateFromAllSources(articlesPerSource = 2) {
   const sources = await getEnabledAISources();
-  const results = [];
+  const results = new Array(sources.length);
 
-  for (const source of sources) {
-    const result = await generateFromSource(source, articlesPerSource);
-    results.push(result);
-  }
+  // Process two sources at the same time (keeps Gemini requests under the rate limit)
+  let next = 0;
+  const runners = Array.from({ length: Math.min(2, sources.length) }, async () => {
+    while (next < sources.length) {
+      const index = next++;
+      results[index] = await generateFromSource(sources[index], articlesPerSource);
+    }
+  });
+  await Promise.all(runners);
 
   return {
     totalSources: sources.length,

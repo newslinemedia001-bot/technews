@@ -14,7 +14,10 @@ import {
     startAfter,
     serverTimestamp,
     Timestamp,
-    increment
+    increment,
+    getCountFromServer,
+    getAggregateFromServer,
+    sum
 } from 'firebase/firestore';
 import slugify from 'slugify';
 
@@ -141,7 +144,7 @@ export const getArticlesByCategory = async (category, limitCount = 10, lastDoc =
         where('category', '==', category),
         where('status', '==', 'published'),
         orderBy('createdAt', 'desc'),
-        limit(limitCount * 10) // Fetch 10x more to account for filtering
+        limit(limitCount) // Only fetch the number of articles we return
     );
 
     if (lastDoc) {
@@ -180,7 +183,7 @@ export const getLatestArticles = async (limitCount = 10, lastDoc = null) => {
         collection(db, ARTICLES_COLLECTION),
         where('status', '==', 'published'),
         orderBy('createdAt', 'desc'),
-        limit(limitCount * 2) // Fetch more to account for filtering
+        limit(limitCount)
     );
 
     if (lastDoc) {
@@ -221,7 +224,7 @@ export const getFeaturedArticles = async (limitCount = 5) => {
         where('status', '==', 'published'),
         where('featured', '==', true),
         orderBy('createdAt', 'desc'),
-        limit(limitCount * 2) // Fetch more to account for filtering
+        limit(limitCount)
     );
 
     const snapshot = await getDocs(q);
@@ -277,25 +280,43 @@ export const incrementViews = async (articleId) => {
     });
 };
 
-// Get all articles (for admin)
-export const getAllArticles = async (statusFilter = null) => {
-    let q;
+// Get articles for admin (newest first). Pass limitCount to avoid loading the whole collection.
+export const getAllArticles = async (statusFilter = null, limitCount = 0) => {
+    const constraints = [];
 
     if (statusFilter) {
-        q = query(
-            collection(db, ARTICLES_COLLECTION),
-            where('status', '==', statusFilter),
-            orderBy('createdAt', 'desc')
-        );
-    } else {
-        q = query(
-            collection(db, ARTICLES_COLLECTION),
-            orderBy('createdAt', 'desc')
-        );
+        constraints.push(where('status', '==', statusFilter));
     }
 
+    constraints.push(orderBy('createdAt', 'desc'));
+
+    if (limitCount > 0) {
+        constraints.push(limit(limitCount));
+    }
+
+    const q = query(collection(db, ARTICLES_COLLECTION), ...constraints);
     const snapshot = await getDocs(q);
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+};
+
+// Dashboard stats without downloading every article.
+// Uses Firestore count and sum aggregations, which are cheap and fast.
+export const getAdminArticleStats = async () => {
+    const col = collection(db, ARTICLES_COLLECTION);
+
+    const [totalSnap, publishedSnap, draftSnap, viewsSnap] = await Promise.all([
+        getCountFromServer(col),
+        getCountFromServer(query(col, where('status', '==', 'published'))),
+        getCountFromServer(query(col, where('status', '==', 'draft'))),
+        getAggregateFromServer(col, { views: sum('views') })
+    ]);
+
+    return {
+        total: totalSnap.data().count,
+        published: publishedSnap.data().count,
+        drafts: draftSnap.data().count,
+        views: viewsSnap.data().views || 0
+    };
 };
 
 // Search articles - improved client-side search

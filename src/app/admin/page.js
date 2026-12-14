@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getCurrentAdmin, signOutAdmin } from '@/lib/auth';
-import { getAllArticles, deleteArticle } from '@/lib/articles';
+import { getAllArticles, getAdminArticleStats, deleteArticle } from '@/lib/articles';
 import { formatRelativeDate } from '@/lib/utils';
 import styles from './page.module.css';
 
@@ -12,6 +12,7 @@ export default function AdminDashboard() {
     const router = useRouter();
     const [admin, setAdmin] = useState(null);
     const [articles, setArticles] = useState([]);
+    const [stats, setStats] = useState({ total: 0, published: 0, drafts: 0, views: 0 });
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState('all');
     const [deleteModal, setDeleteModal] = useState(null);
@@ -38,8 +39,23 @@ export default function AdminDashboard() {
 
     const fetchArticles = async () => {
         try {
-            const allArticles = await getAllArticles();
-            setArticles(allArticles);
+            // Load only the latest 50 articles, and get the stats from count queries.
+            const [recentArticles, aggregateStats] = await Promise.all([
+                getAllArticles(null, 50),
+                getAdminArticleStats().catch(() => null)
+            ]);
+            setArticles(recentArticles);
+            if (aggregateStats) {
+                setStats(aggregateStats);
+            } else {
+                // Fallback if the count query fails
+                setStats({
+                    total: recentArticles.length,
+                    published: recentArticles.filter(a => a.status === 'published').length,
+                    drafts: recentArticles.filter(a => a.status === 'draft').length,
+                    views: recentArticles.reduce((sum, a) => sum + (a.views || 0), 0)
+                });
+            }
         } catch (error) {
             console.error('Error fetching articles:', error);
         } finally {
@@ -63,6 +79,12 @@ export default function AdminDashboard() {
         try {
             await deleteArticle(deleteModal.id);
             setArticles(articles.filter(a => a.id !== deleteModal.id));
+            setStats(prev => ({
+                total: Math.max(0, prev.total - 1),
+                published: Math.max(0, prev.published - (deleteModal.status === 'published' ? 1 : 0)),
+                drafts: Math.max(0, prev.drafts - (deleteModal.status === 'draft' ? 1 : 0)),
+                views: Math.max(0, prev.views - (deleteModal.views || 0))
+            }));
             setDeleteModal(null);
         } catch (error) {
             console.error('Delete error:', error);
@@ -76,13 +98,6 @@ export default function AdminDashboard() {
         if (filter === 'all') return true;
         return article.status === filter;
     });
-
-    const stats = {
-        total: articles.length,
-        published: articles.filter(a => a.status === 'published').length,
-        drafts: articles.filter(a => a.status === 'draft').length,
-        views: articles.reduce((sum, a) => sum + (a.views || 0), 0)
-    };
 
     if (loading) {
         return (
@@ -276,13 +291,13 @@ export default function AdminDashboard() {
                 {/* Articles Table */}
                 <div className={styles.tableCard}>
                     <div className={styles.tableHeader}>
-                        <h2 className={styles.tableTitle}>Recent Articles</h2>
+                        <h2 className={styles.tableTitle}>Recent Articles <span style={{ fontSize: '0.8rem', fontWeight: 400, color: '#64748b' }}>(latest 50)</span></h2>
                         <div className={styles.tableFilters}>
                             <button
                                 className={`${styles.filterBtn} ${filter === 'all' ? styles.active : ''}`}
                                 onClick={() => setFilter('all')}
                             >
-                                All ({articles.length})
+                                All ({stats.total})
                             </button>
                             <button
                                 className={`${styles.filterBtn} ${filter === 'published' ? styles.active : ''}`}

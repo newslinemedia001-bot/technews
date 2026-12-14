@@ -177,6 +177,20 @@ export const defaultFeeds = [
   }
 ];
 
+// Run async work on a list with a fixed number of parallel workers
+async function runWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await worker(items[index], index);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
 // Fetch and parse RSS feed
 export async function fetchRSSFeed(feedUrl) {
   try {
@@ -425,10 +439,9 @@ export async function importFromFeed(feedUrl, feedName, category, limit = 5) {
     // Limit number of articles to import
     const items = feed.items.slice(0, limit);
 
-    for (const item of items) {
-      const result = await importArticle(item, feedName, category);
-      results.push(result);
-    }
+    // Import items in small parallel batches instead of one by one
+    const imported = await runWithConcurrency(items, 4, (item) => importArticle(item, feedName, category));
+    results.push(...imported);
 
     return {
       success: true,
@@ -472,13 +485,13 @@ export async function importFromAllFeeds() {
   // Filter feeds by current category
   const categoryFeeds = feeds.filter(feed => feed.category === currentCategory);
 
-  const results = [];
+  let results = [];
 
   if (categoryFeeds.length > 0) {
-    for (const feed of categoryFeeds) {
-      const result = await importFromFeed(feed.url, feed.name, feed.category, 5);
-      results.push(result);
-    }
+    // Fetch and import several feeds at the same time
+    results = await runWithConcurrency(categoryFeeds, 3, (feed) =>
+      importFromFeed(feed.url, feed.name, feed.category, 5)
+    );
   } else {
     // If no feeds for this category, skip to next one immediately
     console.log(`No feeds for category ${currentCategory}, skipping...`);
@@ -514,12 +527,10 @@ export async function importFromCategoryFeeds(category) {
     };
   }
 
-  const results = [];
-
-  for (const feed of categoryFeeds) {
-    const result = await importFromFeed(feed.url, feed.name, feed.category, 5);
-    results.push(result);
-  }
+  // Fetch and import several feeds at the same time
+  const results = await runWithConcurrency(categoryFeeds, 3, (feed) =>
+    importFromFeed(feed.url, feed.name, feed.category, 5)
+  );
 
   return {
     category: category,

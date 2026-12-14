@@ -4,13 +4,14 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getCurrentAdmin } from '@/lib/auth';
-import { getAllArticles, deleteArticle } from '@/lib/articles';
+import { getAllArticles, getAdminArticleStats, deleteArticle } from '@/lib/articles';
 import { formatRelativeDate } from '@/lib/utils';
 import styles from './page.module.css';
 
 export default function ArticlesPage() {
     const router = useRouter();
     const [articles, setArticles] = useState([]);
+    const [stats, setStats] = useState({ total: 0, published: 0, drafts: 0 });
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState('all');
 
@@ -34,8 +35,21 @@ export default function ArticlesPage() {
 
     const fetchArticles = async () => {
         try {
-            const allArticles = await getAllArticles();
-            setArticles(allArticles);
+            // Load only the latest 50 articles, and get the counts from count queries.
+            const [recentArticles, aggregateStats] = await Promise.all([
+                getAllArticles(null, 50),
+                getAdminArticleStats().catch(() => null)
+            ]);
+            setArticles(recentArticles);
+            if (aggregateStats) {
+                setStats(aggregateStats);
+            } else {
+                setStats({
+                    total: recentArticles.length,
+                    published: recentArticles.filter(a => a.status === 'published').length,
+                    drafts: recentArticles.filter(a => a.status === 'draft').length
+                });
+            }
         } catch (error) {
             console.error('Error fetching articles:', error);
         } finally {
@@ -55,7 +69,7 @@ export default function ArticlesPage() {
     return (
         <div className={styles.container}>
             <div className={styles.header}>
-                <h1>All Articles</h1>
+                <h1>All Articles <span style={{ fontSize: '0.9rem', fontWeight: 400, color: '#64748b' }}>(latest 50)</span></h1>
                 <Link href="/admin/articles/new" className={styles.newBtn}>
                     New Article
                 </Link>
@@ -66,19 +80,19 @@ export default function ArticlesPage() {
                     onClick={() => setFilter('all')} 
                     className={`${styles.filterBtn} ${filter === 'all' ? styles.active : ''}`}
                 >
-                    All ({articles.length})
+                    All ({stats.total})
                 </button>
                 <button 
                     onClick={() => setFilter('published')} 
                     className={`${styles.filterBtn} ${filter === 'published' ? styles.active : ''}`}
                 >
-                    Published ({articles.filter(a => a.status === 'published').length})
+                    Published ({stats.published})
                 </button>
                 <button 
                     onClick={() => setFilter('draft')} 
                     className={`${styles.filterBtn} ${filter === 'draft' ? styles.active : ''}`}
                 >
-                    Drafts ({articles.filter(a => a.status === 'draft').length})
+                    Drafts ({stats.drafts})
                 </button>
             </div>
 
